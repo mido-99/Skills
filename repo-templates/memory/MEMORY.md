@@ -1,0 +1,15 @@
+- [Never post without permission](never-post-without-permission.md) — draft in chat, wait for explicit go; plan approval isn't posting approval
+- [Commits: no attribution trailers](commit-no-attribution-trailers.md) — follow /commit skill; no Co-Authored-By/Claude-Session in commits or PR text
+- [Idle timeout 10m](orchestrate-idle-timeout-10m.md) — use skill's --idle-timeout 10m for OpenCode; never change without asking
+- [Run relay in background directly](relay-run-in-background-directly.md) — relay.mjs as the background Bash call itself; no nohup/& wrapper
+- [Agree before ExitPlanMode](plan-mode-agree-before-exit.md) — discuss the draft in chat first; exit plan mode only once user agrees
+- [Fixed pytest workers](pytest-workers-fixed.md) — skill's PYTEST rule; never -n auto; full PR test set only after the last ticket
+- [Porting skills: keep repo gates](porting-skills-keep-repo-gates.md) — bring only general workflow steps; repo contribution gates stay
+- [Guards via OpenCode](guards-via-opencode.md) — per-ticket review rev-1/2/3 (guards in rev-3); final pass is a three-stage debate in the pr worktree
+- [Parallel independent reviews](parallel-independent-reviews.md) — multi-model plan reviews run independently with the same brief
+- [Land after audit](orchestrate-land-after-audit.md) — if my audit passes I land without asking
+- [How-to: answer, don't run](answer-howto-dont-run.md) — "how do I X" means give steps only
+- [PR replies in human voice](pr-replies-human-voice.md) — casual, no templated bold labels; inline comments answered in their own threads
+- [wolf-sync in worktrees](worktree-copy-wolf-step0.md) — Step 0/4/5.3 use wolf-sync in/out; never un-exclude .wolf
+- [OpenWolf find-first patch](openwolf-find-first-patch.md) — rerun `--check --repo .` after OpenWolf upgrades
+- [Stop OpenCode session](stop-opencode-session.md) — use patched relay `--stop`, not process kill

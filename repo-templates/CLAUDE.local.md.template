@@ -1,0 +1,25 @@
+# OpenWolf
+
+This project uses OpenWolf for context management. The always-on rules live in `.claude/rules/openwolf.md`; the hooks handle bookkeeping (anatomy index, memory log, read tracking) automatically.
+
+For the full operating protocol (session handoff, memory discipline, bug logging), load the `openwolf` skill, or read `.wolf/OPENWOLF.md`. Regenerate the session handoff with `/handoff`.
+
+## Local rules
+
+- Do not insert hard line breaks inside a sentence; let the editor handle word wrap. Line breaks between sentences are fine.
+- All agent drafts (tickets, specs, plans, research, PR text, throwaway scripts) go in `sandbox/`, never `.scratch/` or `thoughts/`. Layout: `docs/agents/issue-tracker.md`.
+- Git worktrees go only in `<repo-root>/.worktrees/<ticket>/`. Resolve the root with `git rev-parse --path-format=absolute --git-common-dir` (minus `/.git`) so a session started inside another worktree never nests one.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `sandbox/<feature>/` (e.g. `sandbox/issue-123/`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` plus `docs/adr/` at the repo root. See `docs/agents/domain.md`.
