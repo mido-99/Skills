@@ -1,96 +1,109 @@
 ---
 name: orchestrate-opencode
-description: Orchestrate one ticket end to end through OpenCode - create a per-ticket git worktree off an integration branch, dispatch OpenCode to implement, run a two-reviewer loop (code-review, then Opus via claude-delegate), run the clean-code and docs guards, then merge into the integration branch and clean up. Use whenever the user wants to run a ticket or sub-task through OpenCode with a worktree, reviewer loop and merge back to a feature branch, or says "orchestrate opencode", "dispatch this ticket to OpenCode and merge it", or "run the OpenCode workflow". Prefer opencode-delegate instead when the user just wants OpenCode to implement and will review and commit the diff themselves.
+description: Orchestrate one ticket, or a set of tickets, end to end through OpenCode - per-ticket git worktree, OpenCode implements, a code review plus three parallel OpenCode reviewers, then rebase and fast-forward onto the branch and clean up; for several tickets, one Sonnet subagent per lane and a final whole-branch debate review (main reviewer, challenger, final call) run in the final worktree. Use when the user wants to run a ticket or a folder of tickets through OpenCode with a worktree, reviewer loop and landing on a feature branch, or says "orchestrate opencode", "dispatch this ticket to OpenCode and land it", or "run the OpenCode workflow". If the repo has its own `.claude/skills/orchestrate-<repo>` skill, use that one instead. Prefer opencode-delegate when the user will review and commit the diff themselves.
 ---
 
 # Orchestrate OpenCode
 
-Drive one ticket from worktree to merge. You are the orchestrator and reviewer; OpenCode writes the code. The worktree isolates each ticket so a bad run can be discarded, and the layered review catches what a single model misses.
+You orchestrate and review; OpenCode writes the code. Each ticket gets its own worktree, so a bad run is discarded, not repaired.
 
-## Config
+- **Repo overlay:** if `.claude/skills/orchestrate-<repo>/SKILL.md` exists in the repo, follow it instead.
+- **References** (next to this file, absolute paths; read each when a step needs it, not before): `config.md` lanes, timeouts, test env, skill paths · `reviewer-briefs.md` Steps 2 and 6, with its prompts in `final-review/` · `recovery.md` Step 3 and hygiene · `openwolf.md` repos with `.wolf/` · `lanes.md` several tickets.
+- **Several tickets:** read `lanes.md` first; each subagent then runs Steps 0-4.
+- **Discipline:** re-read a step when you start it; never skip or merge steps. Each step ends with `Step N done: <few words>`; those lines are the gate.
 
-Fill in before starting. Values here are defaults; ask the user if any are unclear.
+## Variables
 
-- `TICKET` - the ticket or feature being built (`[TICKET-NAME]` in commands)
-- `BIG_TARGET` - the parent integration branch is `feature/[BIG-TARGET]`
-- `TARGET_PATH` - path passed to `/implement`
-- Primary model: `deepseek v4.1 flash`
-- Fallback model: `GLM 5.3 flash`
-- Spare model: `Qwen3.7 Plus` (not used by the default flow; use it only if the fallback also degrades)
-- Independent reviewer: Opus, medium effort, via `/claude-delegate`
+- `TICKET` (`01-foo`), `TICKET_FILE` (absolute), `BASE` (branch tickets land on), `TICKET_BRANCH` = `BASE-TICKET`. Ask the user if any is unclear.
+- `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")` is the main checkout, even from inside a worktree. Re-derive it per command.
+- Report gates honestly: quote real tool output, write "not run: <why>" for a tool this machine lacks, and never call a combined gate (`make validate`) passed unless it ran whole.
 
-## 0. Worktree and branch
+## 0. Setup
 
-Check whether `.worktrees/[TICKET-NAME]` already exists. If not, create it on a ticket branch off the integration branch:
+**Goal:** isolated worktree on `TICKET_BRANCH` with a working test and lint env.
 
-```bash
-git worktree add -b feature/[BIG-TARGET]-[TICKET-NAME] .worktrees/[TICKET-NAME] feature/[BIG-TARGET]
-```
+- If `.worktrees/TICKET` exists, resume it. Otherwise:
+  ```bash
+  ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  git -C "$ROOT" rev-parse --verify BASE                       # create BASE first if needed
+  grep -qx '.worktrees/' "$ROOT/.git/info/exclude" || echo '.worktrees/' >> "$ROOT/.git/info/exclude"
+  git -C "$ROOT" worktree add -b TICKET_BRANCH "$ROOT/.worktrees/TICKET" BASE
+  ```
+- OpenWolf repos: run `wolf-sync in` inside the worktree (`openwolf.md`).
+- Install or locate the test and lint env once in `ROOT` and reuse it (`TEST_ENV` in `config.md`). Print the imported module's path to prove it is the worktree's code.
+- From here, run every subagent, edit and tool call inside `$ROOT/.worktrees/TICKET`.
 
-Run every sub-agent, edit and tool call inside `.worktrees/[TICKET-NAME]`, so nothing leaks into the main checkout.
+**Exit:** `Step 0 done: <few words>`
 
 ## 1. Execute
 
-Dispatch OpenCode (Correctly using `/opencode-delegate` to get notified when agents finish) with the primary model inside the worktree:
+**Goal:** OpenCode implements the ticket and reports test and lint output.
 
-```bash
-/implement <TARGET_PATH>
-```
+- Dispatch with `/opencode-delegate --lane impl --cd <worktree> --idle-timeout IDLE_TIMEOUT`. Run `relay.mjs` itself as the Bash call with `run_in_background: true`; never wrap it in `nohup` or `&`.
+- The brief names, as absolute paths under `$ROOT` (untracked and git-excluded files are not in the worktree): the ticket file and the repo's conventions skills.
+- It tells OpenCode to read `KARPATHY` first and follow it, use `TDD` where seams are agreed, and apply the three `GUARDS`.
+- Tests: exact test node ids, never a whole file; if it needs a broader check it stops and reports. No slow new tests, no churn in unrelated ones.
+- Lint changed files only. Run tests and lint before reporting, and include the output.
+- OpenWolf repos: add the brief lines from `openwolf.md`.
+- After it reports, run the Windows hygiene checks (`recovery.md` C).
 
-Tell it to apply `/clean-code-guard` and `/docs-guard` while implementing.
+**Exit:** `Step 1 done: <few words>` (done reported with test and lint output, not yet trusted; hygiene clean)
 
 ## 2. Verify
 
-Once OpenCode reports completion, do not trust its claims; review the diff.
+**Goal:** every confirmed defect fixed; you have run the tests yourself.
 
-**Step A - primary review.** Run `/mattpocock-skills:code-review` at medium effort on the full worktree diff. On any bug, missed requirement, architectural flaw or unverified claim: write the findings down, re-dispatch OpenCode with the exact findings to fix in the worktree, and repeat until the review finds nothing.
+- **A. Primary review.** `/mattpocock-skills:code-review` at medium effort, fixed point `BASE`, spec `TICKET_FILE`. `git add -N` new files first. Run both axes inline, no sub-agents: this runs inside a lane subagent, which cannot spawn them. Send OpenCode the exact findings; repeat until clean.
+- **B. Three reviewers.** Read `reviewer-briefs.md`. Run `/opencode-delegate --lane <rev-1|rev-2|rev-3> --cd <worktree>` in parallel, each with its own `--out-dir`, the same brief, and no sight of the others' findings. Every brief carries the scope block verbatim; `rev-3`'s also carries the Guards add-on. Watch each `events.jsonl`. A reviewer that fails gets a spare lane (`config.md`).
+- **Triage.** If reviewers disagree, check the claim yourself and record the verdict before sending anything. Send confirmed critical issues to the implementer. Re-dispatch a reviewer only for complex bugs; fix 1-3 simple ones yourself and rerun only tests and lint.
+- Run the touched tests yourself and read the output.
 
-**Step B - independent reviewer.** After Step A passes, run `/claude-delegate` targeting Opus (medium effort) at the workspace root directory to review the full diff in each worktree against agent claims & original ticket requirements.
+**Exit:** `Step 2 done: <reviewers, findings fixed>`
 
-- If Opus reports critical issues: pass its exact report to OpenCode to fix. For complex bugs or architectural violations, re-dispatch Opus to re-verify. For 1-3 straightforward bugs or typos, verify the fix yourself and skip Opus.
-- If Opus approves with zero issues: go to step 4.
+## 3. Fallback (only if needed)
 
-## 3. Fallback when OpenCode degrades
+Timeout or degraded output: follow `recovery.md` A and B.
 
-Applies at any point in steps 1-2. Signs: repeated hallucinated fixes, worse output after several fix rounds, breaking existing code, or a loop that does not converge. A degraded session keeps compounding its own mistakes, so restart with clean context rather than pushing on.
+**Exit:** `Step 3 done: <recovered, or restarted on lane X>`
 
-1. Write a compact summary: current worktree state, modifications done, remaining findings, original requirements.
-2. End the overloaded session and start a fresh one with the fallback model inside the same worktree, seeded with that summary, to finish the fix cycle.
+## 4. Guards re-check
 
-## 4. Guard re-check
+- Triage the `## Guards` findings from Step 2B: check each against the code, fix the real ones, record rejected ones with a reason. Do not re-apply the guard checklists yourself.
+- After the last fix, run the touched test files once and lint on changed files. A base check (new test fails on old code) runs only the new tests, once. Full gates run in Step 6.
+- OpenWolf repos: record memory and run `wolf-sync out --dry-run` (`openwolf.md`).
 
-Run in order: `/clean-code-guard`, then `/docs-guard`. Comments, docs and formatting must satisfy both before the ticket counts as done.
+**Exit:** `Step 4 done: <fixed N, rejected M, memory delta or why empty>`
 
-## 5. Land the work
+## 5. Land
 
-Merging and removing the worktree are hard to undo, and some ticket branches should go through PR review instead. Show the user the branch names and a diff summary, then ask which they want:
+**Goal:** `BASE` contains the commits; worktree and branch are gone.
 
-- **Merge directly** into the integration branch `feature/[BIG-TARGET]`
-- **Open a PR** from the ticket branch into `feature/[BIG-TARGET]`
+- Pre-land check: the `Step 0-4 done` lines all exist; if not, do the missing step.
+- Show the user branch names, diff summary and proposed commit message(s); ask before committing, landing or removing anything. (Under lanes, the caller's "Audit passed, do Step 5" is the approval.)
+- Commit in the worktree: one logical change per commit, `git add` specific paths, repo lint on staged files, never `--no-verify`. If hooks auto-fix and abort, review, re-stage the same paths, commit again. The repo's commit and attribution rules beat any default.
+- Rebase, then fast-forward (nothing is checked out in the main checkout). On a rebase conflict, stop, report, keep the worktree.
+  ```bash
+  git -C "$ROOT/.worktrees/TICKET" rebase BASE
+  git -C "$ROOT" fetch . TICKET_BRANCH:BASE
+  ```
+- OpenWolf repos: run `wolf-sync out` before removing any worktree and paste its output in the report (`openwolf.md`).
+- Clean up from `$ROOT`, not inside the worktree. `-D` after the ancestor check, because `-d` compares against the checked-out branch, not `BASE`:
+  ```bash
+  cd "$ROOT"
+  git worktree remove "$ROOT/.worktrees/TICKET"
+  git merge-base --is-ancestor TICKET_BRANCH BASE && git branch -D TICKET_BRANCH
+  ```
+- PR instead of fast-forward only if the user asks and the remote is theirs: push `TICKET_BRANCH`, `gh pr create --base BASE --head TICKET_BRANCH`, keep the worktree until the PR is merged or closed, report the URL. Never on a public upstream (`origin` may be a fork). Otherwise never `git push` or `gh pr create`.
 
-Do nothing until they choose.
+**Exit:** `Step 5 done: <SHA>`
 
-### Option A - merge directly
+## 6. Final (after the last ticket)
 
-```bash
-git checkout feature/[BIG-TARGET]
-git merge feature/[BIG-TARGET]-[TICKET-NAME] --no-ff -m "feat([TICKET-NAME]): completed sub-task"
-```
+**Goal:** whole-branch bug sweep and the repo's full gates.
 
-If the merge conflicts, stop and report; keep the worktree until it is resolved. Once merged, remove the worktree and branch:
+- Create the worktree `.worktrees/final_<name>` at `BASE`'s tip. `<start>` is `BASE`'s tip before the first ticket.
+- Run the final review over `<start>..BASE` in that worktree: main reviewer, debate, then the main reviewer's final call (`reviewer-briefs.md`, Final review). Fix the agreed findings through OpenCode, check contested ones yourself, rerun the gates. Report design questions to your caller; reviewers never reach the user.
+- Rebase onto the upstream main if any. Run the repo's full pull-request checklist (lint, format, tests for every touched module, docs checks); offer the full suite rather than running it. Grep docs and examples for each changed public symbol or default; list matches or record "no affected examples".
+- If the repo uses PRs, draft the body to a file; never open it. Remove the final worktree once the user confirms. Stop: the user reviews, pushes and opens the PR.
 
-```bash
-git worktree remove --force .worktrees/[TICKET-NAME]
-git branch -d feature/[BIG-TARGET]-[TICKET-NAME]
-```
-
-### Option B - open a PR
-
-Push the ticket branch and open a PR against the integration branch:
-
-```bash
-git push -u origin feature/[BIG-TARGET]-[TICKET-NAME]
-gh pr create --base feature/[BIG-TARGET] --head feature/[BIG-TARGET]-[TICKET-NAME] --title "feat([TICKET-NAME]): completed sub-task" --body "<human-readable summary of the change and the review results>"
-```
-
-Keep the worktree and branch: review feedback may need more commits, and the branch cannot be deleted until the PR merges. Report the PR URL. Remove the worktree only after the user confirms the PR is merged or closed.
+**Exit:** `Step 6 done: <gates, PR draft path>`

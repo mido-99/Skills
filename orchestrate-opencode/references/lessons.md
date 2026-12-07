@@ -1,0 +1,32 @@
+# Lessons
+
+Maintainer history behind the rules in `SKILL.md`. History only: the skill never tells an agent to read this file, so it costs no tokens during a run. Append a dated line when a run teaches something that is not repo-specific.
+
+- 2026-12-02: rebuilt the skill. Models moved out of the skill into global delegate lanes (`config.md` names lanes only); the Step 6 bug collectors were replaced by `debate-review --local` (the old collector brief stays as its fallback); TaskCreate was dropped as unused; `landing.md` was merged into `openwolf.md` and Step 5. The free Hy4 reviewer id was wrong (`opencode-go/hy4-flash-free` does not exist; it is `opencode/hy4-flash-free`), and `rev-2` now runs `opencode-go/hy4-flash`.
+- 2026-12-03: dropped `debate-review --local` from Step 6. It reviews a throwaway clone, so OpenCode filed the sessions under another project and they were invisible in the repo; its reviewers are read-only, so they could not run tests; and the debate stage timed out at 30m after probing the venv. Its three prompts and JSON schema were kept as `final-review/`, run in the final worktree through `/opencode-delegate`, with the final call resuming the main session.
+- 2026-12-02: dropped the 300k subagent switch; lane subagents auto-compact at the model's auto window (400k for Sonnet 5.5).
+
+- 2026-10: run `relay.mjs` as the background Bash call itself; wrapping it in `nohup`/`&` loses the completion notification.
+- 2026-10: a worktree that reuses another checkout's environment can silently import the other checkout's code; always print the imported module path in Setup.
+- 2026-10: auto-fixing linters (`fix = true`) rewrite unrelated files under `--all-files`; lint only the changed files per ticket.
+- 2026-10: a timed-out relay often finished anyway; export the session before re-running, and stop leftover sessions.
+- 2026-10: worktrees lack untracked and git-excluded files (ticket folders, `.claude/skills`); pass absolute paths under `$ROOT` in every brief.
+- 2026-10: `git add -N` new files before a `git diff BASE`-based review, or they are missing from the diff.
+- 2026-10: after the ancestor check delete the ticket branch with `-D`; `-d` compares against the checked-out branch, not `BASE`.
+- 2026-10: reviewer briefs without the verbatim scope block drift: Qwen wandered into scratch probes and ran 10-15k visible tokens per step (why it is now the spare). Paste the block exactly; kill and re-dispatch once if a run leaves it.
+- 2026-10: OpenCode on Windows can rewrite untouched non-ASCII text into mojibake and leaves CRLF files that break exact-match edits; grep for `â€` and normalize line endings after every run.
+- 2026-10: `pytest -n auto` on a 6-core/12-thread PC starts 12 workers and lags the machine; use a fixed count and cap BLAS threads.
+- 2026-10: the final bug collector runs tests and probes silently for more than 10 min; give it `--idle-timeout 30m`, and keep 10m for every other run.
+- 2026-10: a frozen copy of production code (an oracle) must copy the production error branches too, or reviewers flag it as unfaithful.
+- 2026-10: agents grepped instead of using `openwolf find` because OpenWolf's own templates said "grep anatomy" and Grep is the default tool. Fixed at the source (global package templates) plus a `Grep|Glob` PreToolUse nudge hook; `openwolf update` reverts per-repo edits, so reapply with `~/.claude/patches/openwolf-find-first.py` (see its README).
+- 2026-10: `openwolf find` can miss a symbol a Grep finds (e.g. `get_accel` returned only a test); keep Grep as the fallback and run `openwolf scan` after creating files.
+- 2026-10: a hook command runs through a shell, so backticks in its message are executed as command substitution and silently dropped; avoid backticks and angle brackets there, and pipe-test the command before saving it.
+- 2026-10: contributor-fork repos: the upstream issue tracker is read-only for agents; drafts (tickets, PR text) go to a local `sandbox/`, never `gh issue create`.
+- 2026-10: an editable-install venv imports the main checkout from inside a worktree; run `python -m pytest|ruff|mypy` from the worktree and print the imported path in Setup.
+- 2026-10: a combined gate (`make validate`) needs tools the machine may lack (shellcheck, codespell, go-md2man); run its parts, say "not run: <why>" for the rest, and never claim the whole passed.
+- 2026-11: worker memory never reached root: worktrees get only tracked files, so the OpenWolf rules and `.wolf/` memory were missing, and nothing checked what workers wrote. `~/.claude/scripts/wolf-sync.mjs` now copies rules + memory in (`in`) and merges new cerebrum bullets and buglog entries back by structure (`out`, lock, LF, id renumbering); the audit rejects a report without the delta or a reason.
+- 2026-11: probed worktree workers: a Claude worker loads ancestor `CLAUDE.md` files and root's `CLAUDE.local.md` (not root's tracked `CLAUDE.md`) but runs no project hooks; OpenCode gets no `AGENTS.md` unless it is copied in and runs no OpenWolf plugin without `.opencode/`. Keep local rules in `CLAUDE.local.md`, never in a hidden edit of the tracked `CLAUDE.md` (`skip-worktree` breaks the Step 5 rebase).
+- 2026-11: after `git worktree remove` an empty worktree directory can stay ("Device or resource busy") while a process still holds it; the holder was not identified (a Claude session with its cwd inside, or OpenCode's background service). It is harmless and `git worktree add` reuses an empty dir; retry `rmdir` later and never kill the service while another lane runs.
+- 2026-11: with `.claude/settings.json` copied into a worktree, Claude workers run the OpenWolf hooks against the worktree's own `.wolf`; root stays untouched. OpenWolf 2.5.2's OpenCode plugin does not load on OpenCode v2 anywhere (needs a default export; 2.5.3 adds `index-v2.ts`), so copying `.opencode/` does nothing until OpenWolf is upgraded. Test plugin behaviour with `opencode run --standalone --print-logs --log-level debug`, because the background service caches state per directory.
+- 2026-11: MiMo moved from per-ticket reviewer to second final bug collector (beside MiniMax); DeepSeek now reviews per ticket, a self-review of its own implementation, accepted by the user.
+- 2026-11-20: Hy4 Flash Free replaced DeepSeek as per-ticket reviewer (free, measured its claims on a panel run); DeepSeek is a spare before Qwen and no longer reviews its own implementation by default.
